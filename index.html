@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Карта ЛЭТИ</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<div id="app">
+
+  <section id="home" class="screen active">
+    <header class="home-head">
+      <h1>Карта</h1>
+      <p>СПбГЭТУ «ЛЭТИ». Выбери корпус, чтобы увидеть подробную схему</p>
+    </header>
+    <div id="buildings" class="buildings"></div>
+    <p class="note">Схемы этажей и подписи аудиторий могут отличаться от реальности. Если нашёл ошибку, напиши в «Связь с администрацией».</p>
+  </section>
+
+  <section id="building" class="screen">
+    <header class="bld-head">
+      <button id="back" class="back" type="button"><span class="chev"></span>Назад</button>
+      <div class="bld-title">
+        <h2 id="bld-name"></h2>
+        <p id="bld-addr"></p>
+      </div>
+    </header>
+    <div id="stage" class="stage">
+      <div id="world" class="world">
+        <img id="plan" alt="План этажа" draggable="false">
+        <div id="pin" class="pin hidden"><span class="pin-dot"></span><span id="pin-label" class="pin-label"></span></div>
+      </div>
+      <div id="empty" class="empty hidden"></div>
+    </div>
+    <div class="side">
+      <div id="floors" class="pill floors"></div>
+      <div class="pill zoom">
+        <button id="zin" type="button" aria-label="Приблизить">+</button>
+        <button id="zout" type="button" aria-label="Отдалить">-</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="sheet" class="sheet">
+    <div class="grip"></div>
+    <form id="search" class="search" autocomplete="off">
+      <label class="field">
+        <span class="loupe"></span>
+        <input id="q" type="text" inputmode="numeric" placeholder="Аудитория, например 3418" maxlength="12">
+      </label>
+      <button id="go" class="go" type="submit" disabled>Найти</button>
+    </form>
+    <div id="info" class="info"></div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+</div>
+<script src="plans.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
