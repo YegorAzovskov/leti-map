@@ -13,10 +13,12 @@
   <section id="home" class="screen active">
     <header class="home-head">
       <h1>Карта</h1>
-      <p>СПбГЭТУ «ЛЭТИ». Выбери корпус, чтобы увидеть подробную схему</p>
+      <p>СПбГЭТУ «ЛЭТИ». Нажми на корпус, чтобы увидеть подробную схему</p>
     </header>
-    <div id="buildings" class="buildings"></div>
-    <p class="note">Схемы этажей и подписи аудиторий могут отличаться от реальности. Если нашёл ошибку, напиши в «Связь с администрацией».</p>
+    <div id="campus-wrap" class="campus-wrap">
+      <svg id="campus" class="campus" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+    <div id="legend" class="legend"></div>
   </section>
 
   <section id="building" class="screen">
@@ -28,10 +30,11 @@
       </div>
     </header>
     <div id="stage" class="stage">
-      <div id="world" class="world">
-        <img id="plan" alt="План этажа" draggable="false">
-        <div id="pin" class="pin hidden"><span class="pin-dot"></span><span id="pin-label" class="pin-label"></span></div>
-      </div>
+      <svg id="plan" class="plan" xmlns="http://www.w3.org/2000/svg">
+        <g id="plan-g"></g>
+        <g id="pin-g"></g>
+      </svg>
+      <div id="loading" class="loading hidden">Загружаю схему…</div>
       <div id="empty" class="empty hidden"></div>
     </div>
     <div class="side">
@@ -58,6 +61,7 @@
   <div id="toast" class="toast"></div>
 </div>
 <script src="plans.js"></script>
+<script src="campus.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

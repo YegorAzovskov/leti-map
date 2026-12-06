@@ -57,26 +57,61 @@
   function haptic(kind) { if (tg) tgCall(function () { tg.HapticFeedback.notificationOccurred(kind); }); }
 
   var $ = function (id) { return document.getElementById(id); };
-  var home = $("home"), bld = $("building"), stage = $("stage"), world = $("world"), plan = $("plan");
-  var pin = $("pin"), pinLabel = $("pin-label"), floorsEl = $("floors"), info = $("info"), q = $("q"), go = $("go");
-  var empty = $("empty"), toastEl = $("toast");
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var home = $("home"), bld = $("building"), stage = $("stage"), svg = $("plan"), planG = $("plan-g"), pinG = $("pin-g");
+  var floorsEl = $("floors"), info = $("info"), q = $("q"), go = $("go");
+  var empty = $("empty"), loading = $("loading"), toastEl = $("toast");
 
   var cur = { b: null, f: null };
   var view = { s: 1, x: 0, y: 0, fit: 1, w: 1, h: 1 };
-  var pinAt = null;
+  var baked = { s: 1, x: 0, y: 0 };
+  var pinAt = null, focus = null, loadSeq = 0;
+  var cache = {};
 
-  BUILDINGS.forEach(function (b) {
-    var card = document.createElement("button");
-    card.type = "button";
-    card.className = "bcard" + (b.noplan ? " noplan" : "");
-    var fl = floorsOf(b);
-    card.innerHTML = '<i class="dot"></i><b></b><span></span>';
-    card.querySelector(".dot").style.background = b.color;
-    card.querySelector("b").textContent = b.short + " корпус";
-    card.querySelector("span").textContent = b.addr + (fl.length ? " · этажей: " + fl.length : " · схемы пока нет");
-    card.addEventListener("click", function () { openBuilding(b.id, fl[0] || "1"); });
-    $("buildings").appendChild(card);
-  });
+  function el(name, attrs, parent) {
+    var e = document.createElementNS(SVGNS, name);
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function renderCampus() {
+    var C = window.CAMPUS;
+    var root = $("campus");
+    if (!C) return;
+    root.setAttribute("viewBox", "-10 -10 " + (C.w + 20) + " " + (C.h + 30));
+    var defs = el("defs", {}, root);
+    var f = el("filter", { id: "sh", x: "-20%", y: "-20%", width: "140%", height: "160%" }, defs);
+    el("feDropShadow", { dx: "0", dy: "10", stdDeviation: "8", "flood-color": "#02346f", "flood-opacity": "0.16" }, f);
+    ["12", "3", "4", "5", "7"].forEach(function (id) {
+      var b = byId(id), shape = C.b[id];
+      if (!b || !shape) return;
+      var g = el("g", { "class": "bld", role: "button", "aria-label": b.name }, root);
+      el("path", { d: shape.d, transform: "translate(0 9)", fill: "#e4e9f0", stroke: "#cdd5df", "stroke-width": "1", "fill-rule": "evenodd", filter: "url(#sh)" }, g);
+      for (var k = 1; k < 9; k += 2) el("path", { d: shape.d, transform: "translate(0 " + k + ")", fill: "#eef2f6", "fill-rule": "evenodd" }, g);
+      el("path", { "class": "top", d: shape.d, fill: b.color, stroke: "#02346f", "stroke-opacity": "0.55", "stroke-width": "1.2", "stroke-linejoin": "round", "fill-rule": "evenodd" }, g);
+      var tag = el("g", { "class": "tag", transform: "translate(" + shape.cx + " " + (shape.cy - 4) + ")" }, g);
+      el("circle", { r: b.short.length > 1 ? 34 : 27 }, tag);
+      var t = el("text", {}, tag);
+      t.textContent = b.short;
+      g.addEventListener("click", function () { openBuilding(id, floorsOf(b)[0] || "1"); });
+    });
+  }
+  function renderLegend() {
+    var lg = $("legend");
+    BUILDINGS.forEach(function (b) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.innerHTML = "<i></i><span><b></b><small></small></span>";
+      btn.querySelector("i").style.background = b.color;
+      btn.querySelector("b").textContent = b.short + " корпус";
+      btn.querySelector("small").textContent = b.noplan ? b.addr + ", схемы пока нет" : b.addr;
+      btn.addEventListener("click", function () { openBuilding(b.id, floorsOf(b)[0] || "1"); });
+      lg.appendChild(btn);
+    });
+  }
+  renderCampus();
+  renderLegend();
 
   function goHome() {
     bld.classList.remove("active");
@@ -115,14 +150,27 @@
     });
   }
 
+  function loadPlan(key) {
+    if (cache[key]) return Promise.resolve(cache[key]);
+    return fetch("plans/" + key + ".svg").then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.text();
+    }).then(function (text) {
+      var doc = new DOMParser().parseFromString(text, "image/svg+xml");
+      cache[key] = doc.documentElement;
+      return cache[key];
+    });
+  }
+
   function showFloor(f, room) {
     cur.f = f;
     Array.prototype.forEach.call(floorsEl.children, function (btn) { btn.className = btn.dataset.f === f ? "on" : ""; });
     var p = PLANS[cur.b.id] && PLANS[cur.b.id][f];
     renderInfo(cur.b, f, room);
+    planG.innerHTML = "";
     if (!p) {
-      plan.removeAttribute("src");
-      world.style.display = "none";
+      svg.style.display = "none";
+      loading.classList.add("hidden");
       empty.classList.remove("hidden");
       empty.textContent = cur.b.noplan
         ? "Схемы этого корпуса пока нет. Адрес: " + cur.b.addr
@@ -130,26 +178,37 @@
       return;
     }
     empty.classList.add("hidden");
-    world.style.display = "";
+    svg.style.display = "";
     view.w = p.w; view.h = p.h;
-    plan.width = p.w; plan.height = p.h;
-    world.style.width = p.w + "px"; world.style.height = p.h + "px";
-    plan.src = "plans/b" + cur.b.id + "_f" + f + ".png";
-    fitView();
     if (room && room.x != null) {
       placePin(room.x, room.y, room.n);
-      focus = { x: room.x, y: room.y, s: Math.min(Math.max(view.fit * 2.2, 0.9), 1.6) };
+    }
+    fitView();
+    if (room && room.x != null) {
+      focus = { x: room.x, y: room.y, s: Math.min(Math.max(view.fit * 2.4, 1), 3) };
       focusOn(focus.x, focus.y, focus.s);
     } else {
       focus = null;
     }
+    var seq = ++loadSeq;
+    loading.classList.remove("hidden");
+    loadPlan("b" + cur.b.id + "_f" + f).then(function (root) {
+      if (seq !== loadSeq) return;
+      loading.classList.add("hidden");
+      planG.innerHTML = "";
+      Array.prototype.forEach.call(root.childNodes, function (n) { planG.appendChild(document.importNode(n, true)); });
+    }).catch(function () {
+      if (seq !== loadSeq) return;
+      loading.classList.add("hidden");
+      toast("Не получилось загрузить схему, проверь интернет");
+    });
   }
 
   function renderInfo(b, f, room) {
     var html = "";
     if (room) {
       html += "<div><b>Аудитория " + esc(room.n) + "</b>: " + esc(b.short) + " корпус, " + esc(f) + " этаж";
-      html += room.x == null ? ". На схеме не подписана, ищи на этом этаже." : "." ;
+      html += room.x == null ? ". На схеме не подписана, ищи на этом этаже." : ".";
       html += "</div>";
     }
     var keys = b.id === "12" ? ["1-" + f, "2-" + f] : [b.id + "-" + f];
@@ -164,9 +223,23 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 
   function stageBox() { return stage.getBoundingClientRect(); }
-  function apply() {
-    world.style.transform = "translate(" + view.x + "px," + view.y + "px) scale(" + view.s + ")";
-    if (pinAt) pin.style.transform = "translate(" + pinAt.x + "px," + pinAt.y + "px) scale(" + (1 / view.s) + ")";
+  var bakeTimer = null;
+  function bake() {
+    var r = stageBox();
+    if (!r.width || !r.height) return;
+    svg.setAttribute("viewBox", (-view.x / view.s) + " " + (-view.y / view.s) + " " + (r.width / view.s) + " " + (r.height / view.s));
+    svg.style.transform = "";
+    svg.classList.remove("moving");
+    baked = { s: view.s, x: view.x, y: view.y };
+    drawPin();
+  }
+  function apply(now) {
+    if (now) { clearTimeout(bakeTimer); bake(); return; }
+    var k = view.s / baked.s;
+    svg.classList.add("moving");
+    svg.style.transform = "translate(" + (view.x - baked.x * k) + "px," + (view.y - baked.y * k) + "px) scale(" + k + ")";
+    clearTimeout(bakeTimer);
+    bakeTimer = setTimeout(bake, 140);
   }
   function fitView() {
     var r = stageBox();
@@ -176,26 +249,26 @@
     view.s = view.fit;
     view.x = 12 + (aw - view.w * view.s) / 2;
     view.y = top + (ah - view.h * view.s) / 2;
-    apply();
+    apply(true);
   }
-  function clampScale(s) { return Math.min(Math.max(s, view.fit * 0.7), Math.max(view.fit * 8, 3)); }
-  function zoomAt(cx, cy, k) {
+  function clampScale(s) { return Math.min(Math.max(s, view.fit * 0.7), Math.max(view.fit * 14, 6)); }
+  function zoomAt(cx, cy, k, now) {
     var ns = clampScale(view.s * k);
     k = ns / view.s;
     view.x = cx - (cx - view.x) * k;
     view.y = cy - (cy - view.y) * k;
     view.s = ns;
-    apply();
+    apply(now);
   }
   function focusOn(x, y, s) {
     var r = stageBox();
     view.s = clampScale(s);
     view.x = r.width / 2 - 25 - x * view.s;
     view.y = r.height / 2 - y * view.s;
-    apply();
+    apply(true);
   }
-  $("zin").addEventListener("click", function () { var r = stageBox(); zoomAt(r.width / 2, r.height / 2, 1.5); });
-  $("zout").addEventListener("click", function () { var r = stageBox(); zoomAt(r.width / 2, r.height / 2, 1 / 1.5); });
+  $("zin").addEventListener("click", function () { var r = stageBox(); zoomAt(r.width / 2, r.height / 2, 1.6, true); });
+  $("zout").addEventListener("click", function () { var r = stageBox(); zoomAt(r.width / 2, r.height / 2, 1 / 1.6, true); });
 
   var pts = {}, last = null, lastTap = 0;
   function local(e) { var r = stageBox(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
@@ -212,7 +285,7 @@
     last = pair() || { cx: pts[e.pointerId].x, cy: pts[e.pointerId].y, d: 0 };
     stage.classList.add("dragging");
     var now = Date.now();
-    if (Object.keys(pts).length === 1 && now - lastTap < 300) zoomAt(pts[e.pointerId].x, pts[e.pointerId].y, 2);
+    if (Object.keys(pts).length === 1 && now - lastTap < 300) zoomAt(pts[e.pointerId].x, pts[e.pointerId].y, 2, true);
     lastTap = now;
   });
   stage.addEventListener("pointermove", function (e) {
@@ -244,20 +317,25 @@
     var c = local(e);
     zoomAt(c.x, c.y, Math.exp(-e.deltaY * 0.0015));
   }, { passive: false });
-  var focus = null;
   window.addEventListener("resize", function () {
     if (!bld.classList.contains("active") || !cur.f) return;
     fitView();
     if (focus) focusOn(focus.x, focus.y, focus.s);
   });
 
-  function placePin(x, y, label) {
-    pinAt = { x: x, y: y };
-    pinLabel.textContent = label;
-    pin.classList.remove("hidden");
-    apply();
+  function placePin(x, y, label) { pinAt = { x: x, y: y, label: label }; drawPin(); }
+  function hidePin() { pinAt = null; pinG.innerHTML = ""; }
+  function drawPin() {
+    pinG.innerHTML = "";
+    if (!pinAt) return;
+    var g = el("g", { transform: "translate(" + pinAt.x + " " + pinAt.y + ") scale(" + (1 / baked.s) + ")" }, pinG);
+    el("circle", { "class": "pin-ring", r: 15 }, g);
+    var w = 14 + pinAt.label.length * 9;
+    el("rect", { "class": "pin-bubble", x: -w / 2, y: -50, width: w, height: 26, rx: 9 }, g);
+    el("path", { "class": "pin-bubble", d: "M-6 -24.5 L0 -18 L6 -24.5 Z" }, g);
+    var t = el("text", { "class": "pin-text", x: 0, y: -37 }, g);
+    t.textContent = pinAt.label;
   }
-  function hidePin() { pinAt = null; pin.classList.add("hidden"); }
 
   function normalize(s) {
     return String(s || "").trim().replace(/\s+/g, "").replace(/[\u2013\u2014]/g, "-").replace(/^(ауд\.?|аудитория|к\.?)/i, "");
